@@ -1,0 +1,57 @@
+import json
+import uuid
+import boto3
+from datetime import datetime
+
+dynamodb = boto3.resource('dynamodb')
+table = dynamodb.Table('EcommerceOrders')
+events = boto3.client('events')
+
+def lambda_handler(event, context):
+    try:
+        body = json.loads(event.get('body', '{}'))
+        
+        order_id = str(uuid.uuid4())
+        customer_name = body.get('customerName', 'Unknown')
+        product_name = body.get('productName', 'Unknown')
+        amount = body.get('amount', 0)
+        
+        item = {
+            'orderID': order_id,
+            'customerName': customer_name,
+            'productName': product_name,
+            'amount': str(amount),
+            'status': 'PENDING',
+            'createdAt': datetime.utcnow().isoformat()
+        }
+        
+        # 1. DynamoDB lo save cheyadam
+        table.put_item(Item=item)
+        
+        # 2. EventBridge ki OrderPlaced event pampadam
+        events.put_events(
+            Entries=[
+                {
+                    'Source': 'ecommerce.orders',
+                    'DetailType': 'OrderPlaced',
+                    'Detail': json.dumps(item),
+                    'EventBusName': 'default'
+                }
+            ]
+        )
+        
+        return {
+            'statusCode': 201,
+            'headers': {'Content-Type': 'application/json'},
+            'body': json.dumps({
+                'message': 'Order placed and event published!',
+                'orderID': order_id,
+                'status': 'PENDING'
+            })
+        }
+    except Exception as e:
+        return {
+            'statusCode': 500,
+            'body': json.dumps({'error': str(e)})
+        }
+
